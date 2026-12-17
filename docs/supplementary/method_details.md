@@ -1,146 +1,93 @@
-# Method and implementation details
+# Method and Implementation Details
 
-## 1. Problem construction
+[Supplementary Home](README.md) · [Extended Results](additional_results.md) · [Default Config](../../tailguard/config.py)
 
-Each dataset and imbalance setting is handled by one unified detector. We use
-all 15 classes of MVTec Anomaly Detection and all 12 classes of VisA. The three
-imbalance settings are:
+## 1. Benchmark Construction
 
-- **Pareto:** class sizes follow a Pareto distribution with shape parameter
-  $\alpha=0.6$.
-- **Step-K4:** every tail class retains four normal training images.
-- **Step-K1:** every tail class retains one normal training image.
+Each training split trains a single unified anomaly detector across all product categories, 15 in MVTec AD and 12 in VisA, without category, frequency, or noise labels. Three imbalanced frequency regimes are evaluated on each dataset using the official TailedCore manifests:
 
-Head classes account for 40% of the classes. Injected anomalies account for
-10% of the constructed training set. Class identities, class frequencies, and
-contamination labels are not provided to the model.
+- **Pareto**: Class sample counts follow a Pareto distribution with shape $\alpha = 0.6$.
+- **Step-K4**: Tail classes retain four normal training images each, with six head classes on MVTec AD and five on VisA.
+- **Step-K1**: Tail classes retain one normal training image each, with six head classes on MVTec AD and five on VisA.
 
-## 2. Reference eligibility
+Unlabeled defective images are injected into the training set according to the exact manifests in [`manifests/`](../../manifests/).
 
-TailGuard treats the initial head and tail assignments as candidates rather
-than final decisions. It determines three permissions progressively:
+## 2. Progressive Reference Eligibility
 
-1. whether a training image may supervise normal reconstruction;
-2. whether its patch features may enter a normal reference memory;
-3. whether a test query may use that memory.
+TailGuard separates three coupled decisions: which samples supervise reconstruction training, which samples supply normal patch references to memory, and which test queries may retrieve from that memory.
 
-These permissions are referred to collectively as **reference eligibility**.
-The three method stages implement the three decisions in sequence.
+First, [TailSampler](../../tailguard/method/tail_sampling.py) estimates local density in frozen encoder space to partition the training set into initial head candidates $\mathcal{H}_0$ and initial tail candidates $\mathcal{T}_0$. Because density scoring identifies rare classes accurately but cannot separate rare normal samples from defects, $\mathcal{T}_0$ is protected from early noise pruning and evaluated separately for reference eligibility.
 
 ## 3. Dynamic Head Purification
 
-Dynamic Head Purification (DHP) groups the initial head candidates by visual
-appearance and observes their reconstruction errors early in training. Initial
-tail candidates are protected from removal because low frequency alone does
-not provide enough evidence that a sample is contaminated.
+DHP removes contaminated head samples while keeping all initial tail candidates $\mathcal{T}_0$ intact.
 
-For sample $i$ in appearance group $g$, let $s_i(t)$ be the mean of the highest
-1% responses in its reconstruction error map at iteration $t$. DHP normalizes
-this statistic within the group:
+1. **Appearance grouping**: Visual embeddings of $\mathcal{H}_0$ are projected to 64 dimensions with PCA and clustered via K-Means. The group count $k$ is chosen automatically from $\{6, 8, 10, 12, 15, 20\}$ by maximizing the silhouette score.
+2. **Error normalization within groups**: Every 20 iterations from iteration 100 to 1,500, let $s_i(t)$ be the mean of the top 1% values in the reconstruction error map for image $i \in g$. Errors are standardized within each group $g$ to remove scale differences across products:
 
 $$
-u_i(t)=\frac{s_i(t)-\operatorname{median}_{j\in g}s_j(t)}
-{\operatorname{MAD}_{j\in g}s_j(t)+\epsilon},
+u_i(t) = \frac{s_i(t) - \operatorname{median}_{j \in g} s_j(t)}{\operatorname{MAD}_{j \in g} s_j(t) + \epsilon},
 $$
 
-where MAD is the median absolute deviation. The group normalization avoids
-using one reconstruction-error scale across visually different groups.
-
-DHP does not assume that every group contains contamination. One-component and
-two-component Gaussian mixture models are compared with the Bayesian
-information criterion. The higher-error component is accepted only when the
-separation, posterior confidence, and temporal persistence satisfy the fixed
-decision rules. The model and optimizer then return to the selected stable
-checkpoint, and high-risk samples are removed only from accepted head groups.
-A per-group removal cap and a minimum retained size prevent excessive pruning.
-
-If $\mathcal H_0$ is the initial head candidate set and
-$\mathcal R_{\mathrm{DHP}}$ is the removed set, the purified head set is
+where $\operatorname{MAD}$ denotes the median absolute deviation.
+3. **Mixture gating and temporal stability**: For each group with at least 8 images, single and two component Gaussian mixture models, or GMMs, are fitted to $\{u_i(t)\}_{i \in g}$. A group activates the contaminated two component mode only when all four fixed criteria hold:
+   - $\Delta\mathrm{BIC} = \mathrm{BIC}_1 - \mathrm{BIC}_2 > 0$,
+   - component separation $(\mu_{\mathrm{high}} - \mu_{\mathrm{low}}) / (\sigma_{\mathrm{low}} + \sigma_{\mathrm{high}}) > 0.5$,
+   - normalized posterior entropy confidence $1 - \bar{H}(\text{posterior}) / \ln 2 > 0.1$,
+   - upper error component weight $\pi_{\mathrm{high}} \in [0.05, 0.95]$.
+4. **Checkpoint rollback and bounded pruning**: DHP tracks the global monitoring statistic across checks and updates the best checkpoint whenever this statistic improves. Standard errors from 20 bootstrap draws form a 95% confidence interval to trigger early rollback once the current upper bound falls below the historical best lower bound, or to select the best recorded checkpoint at the end of the monitoring window. Only groups active at the selected checkpoint with strictly more than 50% of their valid observations active in the last three checks are pruned, removing at most 10% of samples per group while preserving at least 20 samples per group. Training rolls back to the selected checkpoint and resumes on:
 
 $$
-\mathcal H_c=\mathcal H_0\setminus\mathcal R_{\mathrm{DHP}},
-\qquad
-\mathcal R_{\mathrm{DHP}}\cap\mathcal T_0=\varnothing.
+\mathcal{H}_c = \mathcal{H}_0 \setminus \mathcal{R}_{\mathrm{DHP}}, \qquad \mathcal{R}_{\mathrm{DHP}} \cap \mathcal{T}_0 = \varnothing.
 $$
 
-Training resumes from the selected checkpoint using all retained samples.
+Implementation: [`dhp_statistics.py`](../../tailguard/method/dhp_statistics.py), [`dhp_utils.py`](../../tailguard/method/dhp_utils.py), [`dhp.py`](../../tailguard/method/dhp.py).
 
 ## 4. Tail Reconciliation and Preservation
 
-Protecting an initial tail candidate avoids premature deletion, but does not
-determine its later role. A candidate may represent a genuine tail class or an
-atypical member of a head group. Tail Reconciliation and Preservation (TRP)
-therefore compares every protected candidate with the purified head structure.
-
-Let $d_{ig}$ be the cosine distance from candidate $i$ to head group $g$, and
-let $g_1$ be its nearest group. Relative group dominance is
+Outliers or defects from common head classes often appear rare and enter $\mathcal{T}_0$. After DHP purifies the head structure, TRP measures the cosine distance $d_{ig}$ from each candidate $i \in \mathcal{T}_0$ to each purified head group $g$. Letting $g_1 = \arg\min_g d_{ig}$ be its closest head group, the relative group distance margin is:
 
 $$
-r_i=1-\frac{d_{ig_1}}
-{\operatorname{median}_{g\ne g_1}d_{ig}}.
+r_i = 1 - \frac{d_{ig_1}}{\operatorname{median}_{g \neq g_1} d_{ig}}.
 $$
 
-This relative margin measures whether the nearest head group is distinctly
-closer than the alternatives. A segmented Bayesian information criterion
-comparison decides whether the ordered values support a split. Candidates
-above the selected change point are affiliated with the nearest head group;
-the remaining candidates form the reconciled tail set. When the evidence is
-insufficient, candidates remain protected rather than being forced into a head
-group. TRP changes later grouping and memory construction but does not delete
-samples or alter the reconstruction model.
+A large $r_i$ indicates strong affinity to one specific purified head group relative to all other groups. Ordering $\{r_i\}$ across candidates, TRP compares a single linear Gaussian model with $q = 2$ parameters against a two segment linear model with $q = 4$ parameters and minimum segment length 3 via BIC. When $\mathrm{BIC}_2 < \mathrm{BIC}_1$, candidates above the change point are reassigned to their nearest head groups, yielding the reconciled tail set $\mathcal{T}^* \subseteq \mathcal{T}_0$; otherwise all candidates remain in $\mathcal{T}^*$. TRP governs patch memory eligibility without changing the reconstruction training set.
+
+Implementation: [`trp.py`](../../tailguard/method/trp.py).
 
 ## 5. Conditional Tail Enhancement
 
-Conditional Tail Enhancement (CTE) supplements underrepresented tail groups
-with patch-level normal references. The purified head groups and reconciled
-tail groups provide routing prototypes formed from global image features.
-Patch memories are stored only for tail groups.
+CTE builds two complementary reference views over the purified representation:
+- **Coverage view** over $\mathcal{T}_0$: retains initial tail candidates to preserve image recall for very rare classes.
+- **Reconciled view** over $\mathcal{T}^*$: retains only tail candidates verified by TRP to protect pixel localization purity.
 
-CTE maintains two reference views inside one module:
+Within each view, an undirected mutual adaptive neighborhood graph connects two tail samples $i, j$ if their cosine angular distance satisfies $\theta_{ij} \le \min(\alpha_i, \alpha_j)$, where $\alpha_i$ is the local adaptive angular radius from TailSampler. Connected components define tail groups, including singletons for Step-K1 classes. Prototypes are computed from global image embeddings for both head and tail groups, while patch memories capped at 20,000 patches per group are stored exclusively for tail groups.
 
-- the **coverage view** retains the initial tail candidates to preserve broad
-  image-level evidence;
-- the **reconciled view** uses the stricter TRP output for pixel localization.
-
-A query is assigned to its nearest prototype. Tail memory contributes only
-when the assigned prototype belongs to a tail group; a head-routed query keeps
-the reconstruction output. If $s_{\mathrm{rec}}$ and $A_{\mathrm{rec}}$ are
-the reconstruction image score and anomaly map, the final outputs are
+During inference, each view routes a query $x$ to its nearest prototype, and queries routed to head prototypes receive zero memory contribution. Combining the reconstruction score $s_{\mathrm{rec}}$ and anomaly map $A_{\mathrm{rec}}$ with the raw cosine distance memory scores $m_{\mathrm{cov}}, m_{\mathrm{rcl}}$ and reconciled memory map $A_{\mathrm{mem}}^{\mathrm{rcl}}$ gives:
 
 $$
 \begin{aligned}
-s_{\mathrm{TG}}(x)
-&=s_{\mathrm{rec}}(x)+\frac{\lambda}{2}
-\left[m_{\mathrm{cov}}(x)+m_{\mathrm{rcl}}(x)\right],\\
-A_{\mathrm{TG}}(x)
-&=A_{\mathrm{rec}}(x)+\lambda
-\mathbf 1[\hat c_{\mathrm{rcl}}(x)\in\mathcal C_{\mathrm{tail}}]
-A_{\mathrm{mem}}^{\mathrm{rcl}}(x).
+s_{\mathrm{TG}}(x) &= s_{\mathrm{rec}}(x) + \frac{\lambda}{2}\left[m_{\mathrm{cov}}(x) + m_{\mathrm{rcl}}(x)\right], \\
+A_{\mathrm{TG}}(x) &= A_{\mathrm{rec}}(x) + \lambda \, \mathbf{1}\!\left[\hat{c}_{\mathrm{rcl}}(x) \in \mathcal{C}_{\mathrm{tail}}\right] A_{\mathrm{mem}}^{\mathrm{rcl}}(x).
 \end{aligned}
 $$
 
-Here, $m_{\mathrm{cov}}$ and $m_{\mathrm{rcl}}$ are routed image-level memory
-scores, $\hat c_{\mathrm{rcl}}$ is the nearest reconciled prototype, and
-$\mathcal C_{\mathrm{tail}}$ is the set of tail groups. Image detection uses
-both views for coverage, while dense localization admits memory evidence only
-from the reconciled view.
+Implementation: [`registry.py`](../../tailguard/method/registry.py), [`cte.py`](../../tailguard/method/cte.py), [`score_fusion.py`](../../tailguard/method/score_fusion.py).
 
-## 6. Fixed implementation settings
+## 6. Fixed Hyperparameters
 
-| Item | Setting |
+All six benchmark settings use the exact same parameter values defined in [`tailguard/config.py`](../../tailguard/config.py) without tuning per dataset:
+
+| Component | Setting |
 |---|---|
-| Encoder | Frozen DINOv2 with register tokens, ViT-B/14 |
-| Reconstruction core | Dinomaly bottleneck and eight-block decoder |
-| Input | Resize to 448 × 448, then center crop to 392 × 392 |
+| Encoder | Frozen DINOv2 ViT-B/14 with register tokens |
+| Reconstruction decoder | Dinomaly bottleneck and eight block decoder |
+| Input resolution | Resize 448 × 448, center crop 392 × 392 |
 | Optimization | StableAdamW, batch size 16, 10,000 iterations |
-| Learning-rate schedule | $2\times10^{-3}$ to $2\times10^{-4}$, cosine decay |
-| DHP grouping | PCA-64; $k\in\{6,8,10,12,15,20\}$ |
-| DHP monitoring | Iterations 100–1500, every 20 iterations |
-| DHP safeguards | At most 10% removal per group; at least 20 samples retained |
-| CTE fusion | $\lambda=1$; top patch ratio $\kappa=0.05$ |
-| CTE storage | At most 20,000 patch features per tail group |
-| Evaluation | I-AUROC, P-AUROC, and P-AUPRO |
-
-The canonical values are fixed in
-[`tailguard/config.py`](../../tailguard/config.py). They are shared across all
-six settings and are not selected using test labels.
+| Learning rate | $2 \times 10^{-3} \to 2 \times 10^{-4}$ with cosine decay and 100 warmup iterations |
+| DHP grouping | 64 dimensional PCA and K-Means, silhouette selection over $k \in \{6, 8, 10, 12, 15, 20\}$ |
+| DHP monitoring | Iterations 100 to 1,500 every 20 steps, 20 bootstrap draws |
+| DHP GMM gating | $\Delta\mathrm{BIC} > 0$, $\mathrm{sep} > 0.5$, $\mathrm{conf} > 0.1$, $\pi_{\mathrm{high}} \in [0.05, 0.95]$ |
+| DHP safeguards | Active at selected checkpoint and over 50% of valid last 3 checks, cap at 10% per group, minimum 20 samples per group |
+| TRP split rule | One vs. two segment linear Gaussian BIC, $q=2$ vs. $q=4$, minimum segment 3 |
+| CTE fusion and memory | $\lambda = 1.0$, top patch ratio $\kappa = 0.05$, maximum 20,000 patches per tail group |

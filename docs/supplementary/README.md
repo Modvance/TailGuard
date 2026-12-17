@@ -1,59 +1,35 @@
-# TailGuard supplementary material
+# TailGuard Supplementary Material
 
-This web supplement records experimental and implementation details that do
-not fit in the four-page ICASSP technical paper. It complements the paper; it
-does not introduce a different TailGuard configuration.
+[Repository README](../../README.md) · [Summary CSV Data](data/README.md)
 
-The supplement is organized as follows:
+This directory provides implementation details, extended experimental results, and mechanism analyses accompanying the ICASSP paper *TailGuard: Progressive Reference Eligibility Determination for Long-Tailed Noisy Industrial Anomaly Detection*.
 
-1. [Method and implementation details](method_details.md) gives the complete
-   protocol and the operational details of Dynamic Head Purification (DHP),
-   Tail Reconciliation and Preservation (TRP), and Conditional Tail
-   Enhancement (CTE).
-2. [Additional results](additional_results.md) reports disaggregated head and
-   tail results, the complete prediction-distinct component comparison,
-   internal CTE configurations, storage cost, qualitative sample scores, and
-   variability across data constructions.
-3. [Mechanism analysis](mechanism_analysis.md) provides quantitative evidence
-   for the long-tailed contaminated setting, audits what TailSampler identifies,
-   and evaluates the decisions made by DHP and TRP.
-4. [`data/`](data/) contains the displayed tables in machine-readable CSV
-   format.
+## Contents
 
-## Evidence scope
-
-The main comparison follows the public long-tailed noisy protocol and
-aggregates five independent data constructions for each of six settings. The
-component and mechanism analyses use one matched construction for each setting
-so that compared decisions act on exactly the same training samples. Ground
-truth class roles and injected-contamination manifests are used only for
-post-training analysis; TailGuard does not use them during training or
-inference.
-
-All values are percentages unless otherwise stated. “Mean” denotes an
-unweighted arithmetic mean over the six dataset and imbalance settings.
-
-## Reproducibility map
-
-A successful run writes seven compact artifacts under
-`saved_results/<run>/tailguard/`:
-
-| Artifact | Purpose in the supplement |
+| Document | Description |
 |---|---|
-| `train_audit.csv` | Reconstructs candidate membership, DHP decisions, TRP assignments, and contamination audits when a manifest is available. |
-| `training_dynamics.csv` | Records group-level early reconstruction statistics and the checkpoint selected by DHP. |
-| `test_scores.csv` | Contains per-image coverage, reconciled, and final scores. |
-| `per_class_metrics.csv` | Supports overall and class-disaggregated evaluation. |
-| `run_summary.json` | Records the resolved configuration, aggregate metrics, timing, and SHA-256 hashes of the run artifacts. |
-| `reconciled_memory.pt` | Stores the reconciled tail reference system used for localization. |
-| `coverage_memory.pt` | Stores the broader candidate reference system used for image-level coverage. |
+| [Method and Implementation Details](method_details.md) | Problem setup, exact DHP, TRP, and CTE formulations, fixed thresholds, and full hyperparameter table |
+| [Extended Experimental Results](additional_results.md) | Complete Table 1 pixel metrics, common backbone comparison, split variability, head and tail ablations, FSA vs. CTE, sensitivity, storage, and route calibration |
+| [Mechanism and Reference Analyses](mechanism_analysis.md) | Joint imbalance and noise contrast, TailSampler frequency audit, early reconstruction errors, equal budget purification, and TRP reference purity and coverage |
+| [Summary Data Tables](data/README.md) | Structured CSV files backing the supplementary tables |
 
-The CSV files in this directory are publication tables aggregated from the
-corresponding run artifacts. They are included to make the reported numbers
-easy to inspect without parsing the manuscript.
+## Evaluation Protocol
 
-## Frozen scope
+Experiments follow the official benchmark protocol from TailedCore across MVTec AD with 15 classes and VisA with 12 classes under three frequency regimes: **Pareto**, **Step-K4** with four normal training images per tail class, and **Step-K1** with one normal training image per tail class. Each of the six settings uses five independent data constructions, giving 30 runs in total from the exact manifests in [`manifests/`](../../manifests/).
 
-Only the final TailGuard method is documented here. Rejected calibration
-prototypes, alternative routing rules, and exploratory module definitions are
-not part of the released method and are intentionally excluded.
+- **Metrics**: Image `I-AUROC`, pixel `P-AUROC`, region overlap `P-AUPRO` integrated up to 0.30 FPR over 200 thresholds, and full test set pixel Average Precision, or `Pixel AP`.
+- **Aggregation**: Metrics are computed per product, averaged across products within each construction, averaged across the five constructions per setting, and averaged equally across the six settings.
+- **Unsupervised operation**: True class identities, head and tail memberships, and injected defect indicators are never used during training, reference selection, or inference. They are used only after evaluation for diagnostic analysis.
+
+## Run Outputs
+
+Each run executed via [`main.py`](../../main.py) saves `final_model.pt` in `saved_results/<save_name>/` together with structured summaries in `saved_results/<save_name>/tailguard/`:
+
+| File | Description |
+|---|---|
+| `train_audit.csv` | Candidate memberships, DHP pruning decisions, and TRP assignments |
+| `training_dynamics.csv` | Early group reconstruction statistics and rollback checkpoint selection |
+| `test_scores.csv` | Coverage, reconciled, and fused inference image scores |
+| `per_class_metrics.csv` | Image and pixel evaluation metrics for each product |
+| `run_summary.json` | Configuration, timing summary, and aggregate scores |
+| `coverage_memory.pt` and `reconciled_memory.pt` | Serialized tail patch memories for both views |

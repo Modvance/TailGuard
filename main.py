@@ -1,4 +1,4 @@
-"""Train and evaluate TailGuard through one public entry point."""
+"""Training and evaluation entry point for TailGuard."""
 
 import argparse
 import os
@@ -33,7 +33,7 @@ from tailguard.engine.trainer import (
 
 
 def build_parser(default_dataset_profile='mvtec'):
-    """Build the small public interface for a complete TailGuard run."""
+    """Build CLI argument parser for a TailGuard run."""
     default_profile = get_dataset_profile(default_dataset_profile)
     parser = argparse.ArgumentParser(
         description='Train and evaluate TailGuard on an MVTec-compatible dataset'

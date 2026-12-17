@@ -1,4 +1,4 @@
-"""Single source of truth for the canonical TailGuard configuration."""
+"""Default configuration for TailGuard training and evaluation."""
 
 
 TAILGUARD_CONFIG_SCHEMA_VERSION = 8
@@ -7,9 +7,7 @@ TAILGUARD_CONFIG_PROFILE = 'final'
 TAILGUARD_VARIANTS = ('core', 'dhp', 'dhp_cte', 'dhp_trp', 'full')
 
 
-# Training and evaluation settings used for every paper result.  These values
-# are deliberately not command-line options: changing them defines a different
-# experimental protocol rather than a different TailGuard input.
+# Fixed training and evaluation settings used across all paper experiments.
 TAILGUARD_TRAINING_CONFIG = {
     'total_iters': 10000,
     'eval_interval': 5000,
@@ -26,7 +24,7 @@ TAILGUARD_TRAINING_CONFIG = {
 }
 
 
-# Canonical parameters used by the complete TailGuard pipeline.
+# Default module parameters for the full TailGuard pipeline.
 TAILGUARD_FINAL_DEFAULTS = {
     'tailsampler_percentile': 0.15,
     'gbps_check_start_ratio': 0.01,

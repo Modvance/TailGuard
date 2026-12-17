@@ -1,23 +1,19 @@
-# Supplementary table data
+# Summary Data Tables
 
-These CSV files contain the values displayed in the TailGuard web supplement.
-Percentage-valued columns use the 0–100 scale. The files are publication
-aggregates, not replacements for the per-run artifacts written by `main.py`.
+[Supplementary Home](../README.md) · [Extended Results](../additional_results.md) · [Mechanism Analyses](../mechanism_analysis.md)
 
-| File | Contents |
+The CSV tables below contain the structured numerical results accompanying the supplementary material, with all scores and rates in percent unless noted otherwise:
+
+| File | Description |
 |---|---|
-| `head_tail_results.csv` | TailedCore and TailGuard results separated into head, tail, and all classes. |
-| `component_ablation.csv` | Prediction-distinct DHP, TRP, and CTE variants. |
-| `joint_setting_contrast.csv` | Balanced/long-tail and clean/contaminated diagnostic. |
-| `tailsampler_audit.csv` | TailSampler ranking of true tail membership and injected contamination. |
-| `dhp_early_evidence.csv` | Retrospective contamination ranking of early reconstruction signals. |
-| `dhp_equal_budget.csv` | DHP and global filtering at identical removal counts. |
-| `trp_reference_quality.csv` | Candidate and reconciled-reference quality. |
-| `cte_storage.csv` | Coverage and reconciled memory sizes. |
-| `qualitative_pixel_ap.csv` | Pixel AP of the representative qualitative examples. |
-| `construction_variability.csv` | Mean and sample standard deviation across five data constructions. |
-| `protocol.json` | Aggregation rules and the intended scope of each evidence group. |
-
-The main comparison aggregates five independent data constructions per
-setting. Component and mechanism analyses use one matched construction per
-setting. Ground-truth tail and contamination labels are used only for audit.
+| [`head_tail_results.csv`](head_tail_results.csv) | TailedCore and TailGuard I-AUROC and P-AUROC broken down by tail, head, and all classes |
+| [`construction_variability.csv`](construction_variability.csv) | Means and sample standard deviations across the five independent splits per setting |
+| [`component_ablation.csv`](component_ablation.csv) | Component ablation results by setting for `I-AUROC` and `P-AUPRO` |
+| [`joint_setting_contrast.csv`](joint_setting_contrast.csv) | Interaction contrast across four combinations of class balance and noise |
+| [`tailsampler_audit.csv`](tailsampler_audit.csv) | TailSampler AUROC and AP for tail identification vs. contamination detection |
+| [`dhp_early_evidence.csv`](dhp_early_evidence.csv) | Defect separability of raw, normalized within groups, and GMM posterior early reconstruction errors |
+| [`dhp_equal_budget.csv`](dhp_equal_budget.csv) | Comparison between DHP and global early error filtering at equal removal budgets |
+| [`trp_reference_quality.csv`](trp_reference_quality.csv) | Pooled reference purity, contamination rate, and clean tail coverage before and after TRP |
+| [`cte_storage.csv`](cte_storage.csv) | Bank counts, patch counts, and FP32 memory footprint for CTE |
+| [`qualitative_pixel_ap.csv`](qualitative_pixel_ap.csv) | Pixel AP of individual qualitative examples shown in the paper |
+| [`protocol.json`](protocol.json) | Structured evaluation and aggregation metadata |

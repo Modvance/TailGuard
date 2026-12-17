@@ -1,69 +1,59 @@
 # TailGuard
 
-Official implementation of **TailGuard: Progressive Reference Eligibility
-Determination for Long-Tailed Noisy Industrial Anomaly Detection**.
+Official PyTorch implementation of *TailGuard: Progressive Reference Eligibility Determination for Long-Tailed Noisy Industrial Anomaly Detection*.
 
-TailGuard addresses unified industrial anomaly detection when an unlabeled
-training set is both class imbalanced and contaminated. Instead of treating an
-initial tail partition as a final decision, TailGuard progressively determines
-whether uncertain samples may supervise reconstruction, whether their patch
-features may enter normal memory, and whether that memory may support a test
-query.
+[Project Page and Online Supplement](https://modvance.github.io/TailGuard/) · [Supplementary Docs](docs/supplementary/README.md)
+
+Industrial anomaly detection often faces severe class imbalance together with unlabeled defects in the training set. Under these conditions, a rare appearance may correspond either to a normal sample from a rare class or to a defect in a common class. TailGuard separates training retention, memory construction, and reference access during inference without requiring class, frequency, or contamination labels.
 
 ![TailGuard pipeline](assets/pipeline.png)
 
-## Method
+## Method overview
 
-TailGuard consists of three dependent stages:
+TailGuard builds on a frozen DINOv2 ViT-B/14 encoder with register tokens and a Dinomaly reconstruction decoder through three stages:
 
-- **Dynamic Head Purification (DHP)** uses early reconstruction dynamics to identify and remove contamination from head candidates.
-- **Tail Reconciliation and Preservation (TRP)** protects initial tail candidates and reconciles their assignments against the purified head structure.
-- **Conditional Tail Enhancement (CTE)** constructs memories from the reconciled tail groups and applies their evidence only to matched queries.
+1. **Dynamic Head Purification**, or DHP, monitors early reconstruction errors normalized within visually similar head groups and removes likely contaminants while keeping all initial tail candidates intact.
+2. **Tail Reconciliation and Preservation**, or TRP, compares each protected tail candidate against the purified head groups and reassigns head outliers before building patch references.
+3. **Conditional Tail Enhancement**, or CTE, builds patch memories exclusively for tail groups and activates them only when a test query routes to a matching tail prototype, preventing defective tail patches from suppressing head anomaly scores.
 
-The paper configuration uses a frozen DINOv2 ViT-B/14 encoder and the Dinomaly
-reconstruction core. The canonical TailGuard parameters are centralized in
-`tailguard/config.py`; the default `full` variant runs the complete method.
+Complete formulations, fixed selection criteria, and hyperparameters are documented in [docs/supplementary/method_details.md](docs/supplementary/method_details.md) and defined in [tailguard/config.py](tailguard/config.py).
 
-## Supplementary material
+## Main results
 
-The ICASSP paper presents the central method and results within the four-page
-technical-content limit. The repository provides a
-[web supplement](docs/supplementary/) with:
+Mean performance in percent across all six settings on MVTec AD and VisA under Pareto, Step-K4, and Step-K1 distributions, with five independent splits per setting and 30 runs in total:
 
-- complete method and implementation details;
-- head, tail, and overall results;
-- the full prediction-distinct component comparison;
-- quantitative motivation and mechanism analyses;
-- CTE storage cost and qualitative sample scores;
-- machine-readable CSV versions of every supplementary table.
+| Method | Backbone | I-AUROC | P-AUROC | P-AUPRO | Full Test Pixel AP |
+|---|---|---:|---:|---:|---:|
+| Dinomaly | DINOv2-Reg at 392 | 89.63 | 96.46 | 88.83 | 49.78 |
+| TailedCore reproduced | WideResNet-50 at 224 | 92.23 | 95.44 | 85.29 | 50.99 |
+| TailedCore with DINOv2-Reg | DINOv2-Reg at 392 | 92.93 | 95.61 | 89.15 | - |
+| **TailGuard** | **DINOv2-Reg at 392** | **93.23** | **96.55** | **90.11** | **52.17** |
 
-The supplement documents the frozen paper method only; exploratory variants
-and rejected calibration trials are not included.
+Complete benchmark tables, head and tail component ablations, sensitivity studies, and mechanism analyses are provided in the [online supplementary material](docs/supplementary/README.md).
 
 ## Repository structure
 
 ```text
 TailGuard
-├── assets/                     # Pipeline and repository illustrations
-├── docs/supplementary/         # Web supplement and machine-readable tables
-├── main.py                     # CLI configuration and complete pipeline orchestration
-├── build_datasets.sh           # Long-tailed noisy benchmark construction entry point
-├── manifests/                  # Paper dataset construction manifests
+├── assets/                     # Pipeline illustration
+├── docs/supplementary/         # Supplementary details, results, and summary tables
+├── main.py                     # Training and evaluation entry point
+├── build_datasets.sh           # Benchmark split construction script
+├── manifests/                  # Official benchmark construction manifests
 ├── tailguard/
-│   ├── data/                   # Dataset readers, profiles, and manifest parsing
-│   ├── engine/                 # Training pipeline and final evaluation
-│   ├── method/                 # Tail sampling, DHP, TRP, CTE, and final score fusion
-│   ├── models/                 # Encoder, decoder, and reconstruction model
-│   ├── optimizers/             # Optimizer used by the paper configuration
-│   ├── reporting/              # Artifact writers and post-hoc diagnostics
-│   └── vendor/dinov2/          # Required DINOv2 architecture definitions
-├── tools/                      # Dataset conversion and construction
+│   ├── config.py               # Default configuration and model variants
+│   ├── data/                   # Dataset loaders, profiles, and manifest utilities
+│   ├── engine/                 # Training pipeline and evaluation logic
+│   ├── method/                 # TailSampler, DHP, TRP, CTE, and score fusion
+│   ├── models/                 # Encoder, decoder, and reconstruction network
+│   ├── optimizers/             # StableAdamW optimizer
+│   ├── reporting/              # Metrics and diagnostic summaries
+│   └── vendor/dinov2/          # DINOv2 ViT backbone definitions
+├── tools/                      # Dataset conversion and split builders
 └── requirements.txt
 ```
 
-Datasets, pretrained weights, checkpoints, and generated results are not
-stored in the repository. The DINOv2 checkpoint is downloaded from the
-upstream host on first use.
+Datasets, pretrained checkpoints, and run outputs are excluded from version control. The pretrained DINOv2 checkpoint downloads automatically on first run.
 
 ## Environment
 
@@ -73,16 +63,13 @@ conda activate tailguard
 pip install -r requirements.txt
 ```
 
-The paper experiments used PyTorch 1.12.0 and CUDA 11.3. Run the following
-commands from the repository root.
+All paper experiments used PyTorch 1.12.0 and CUDA 11.3 on NVIDIA RTX 3090 GPUs. Run the commands below from the repository root.
 
 ## Data preparation
 
 ### MVTec AD
 
-Download [MVTec AD](https://www.mvtec.com/company/research/datasets/mvtec-ad)
-and extract it to `../mvtec_anomaly_detection`. Build the long-tailed noisy
-constructions with the provided manifests:
+Download [MVTec AD](https://www.mvtec.com/company/research/datasets/mvtec-ad) and extract it to `../mvtec_anomaly_detection`, then build all benchmark splits using the supplied manifests:
 
 ```bash
 bash build_datasets.sh \
@@ -91,8 +78,7 @@ bash build_datasets.sh \
   mvtecad-nlt
 ```
 
-This builds the MVTec AD `pareto`, `step_k4`, and `step_k1` settings for
-`seed01` through `seed05`. To build only Step-K1 seed01, run:
+This creates five splits for each of `pareto`, `step_k4`, and `step_k1`. To construct a single split such as `step_k1` `seed01`:
 
 ```bash
 bash build_datasets.sh \
@@ -103,8 +89,7 @@ bash build_datasets.sh \
 
 ### VisA
 
-Download [VisA](https://github.com/amazon-science/spot-diff) and extract it to
-`../visa`. First convert it to the MVTec AD directory layout:
+Download [VisA](https://github.com/amazon-science/spot-diff), extract it to `../visa`, and convert it to the MVTec AD directory format:
 
 ```bash
 python tools/convert_visa_to_mvtec_format.py \
@@ -112,7 +97,7 @@ python tools/convert_visa_to_mvtec_format.py \
   --target_dir ../visa_pytorch/1cls
 ```
 
-Then build the long-tailed noisy constructions with the VisA manifests:
+Then construct the VisA splits:
 
 ```bash
 bash build_datasets.sh \
@@ -121,13 +106,11 @@ bash build_datasets.sh \
   visa-nlt
 ```
 
-This builds the VisA `pareto`, `step_k4`, and `step_k1` settings for `seed01`
-through `seed05`. To build one construction, append the setting and seed, for
-example `visa-nlt step_k1 seed01` instead of `visa-nlt` in the command above.
+Append `step_k1 seed01` or any setting and seed name to build a single split.
 
 ## Training and evaluation
 
-MVTec AD:
+### MVTec AD
 
 ```bash
 python main.py \
@@ -137,7 +120,7 @@ python main.py \
   --gpu 0
 ```
 
-VisA:
+### VisA
 
 ```bash
 python main.py \
@@ -147,25 +130,14 @@ python main.py \
   --gpu 0
 ```
 
-To run another construction, replace `--data_path` with the directory built
-for that dataset, setting, and seed: `mvtecad-<setting>-<seed>` for MVTec AD or
-`visa-<setting>-<seed>` for VisA. Use `pareto`, `step_k4`, or `step_k1` as the
-setting and `seed01` through `seed05` as the seed. Keep `--dataset_profile`
-matched to the dataset (`mvtec` or `visa`), and change `--save_name` to a
-different name for each run so its results are stored separately. For example,
-to evaluate MVTec AD Step-K1 seed03, use
-`--data_path ../tailguard_datasets/mvtecad-step_k1-seed03 --save_name mvtecad-step_k1-seed03`.
+Set `--data_path` to any constructed split directory and choose a unique `--save_name`. Use `--dataset_profile mvtec` for MVTec AD splits and `--dataset_profile visa` for VisA splits, where the setting is `pareto`, `step_k4`, or `step_k1` and the seed ranges from `seed01` to `seed05`.
 
-The default configuration runs the complete TailGuard pipeline. A successful
-run saves the final model, two reference memories, compact train/test audit
-tables, metrics, and one run summary under `saved_results/`.
+Each run writes the trained weights, reference memories, product metrics, and run summary to `saved_results/<save_name>/`.
 
 ## Citation
 
-The citation will be added after the paper becomes publicly available.
+Citation details will be added upon publication.
 
 ## Acknowledgments
 
-TailGuard is implemented on top of
-[Dinomaly](https://github.com/guojiajeremy/Dinomaly) and uses architecture
-definitions from [DINOv2](https://github.com/facebookresearch/dinov2).
+This implementation builds on [Dinomaly](https://github.com/guojiajeremy/Dinomaly) and uses vision transformer definitions from [DINOv2](https://github.com/facebookresearch/dinov2).
