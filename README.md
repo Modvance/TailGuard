@@ -22,14 +22,14 @@ Complete formulations, fixed selection criteria, and hyperparameters are documen
 
 Mean performance in percent across all six settings on MVTec AD and VisA under Pareto, Step-K4, and Step-K1 distributions, with five independent splits per setting and 30 runs in total:
 
-| Method | Backbone | I-AUROC | P-AUROC | P-AUPRO | Full Test Pixel AP |
-|---|---|---:|---:|---:|---:|
-| Dinomaly | DINOv2-Reg at 392 | 89.63 | 96.46 | 88.83 | 49.78 |
-| TailedCore reproduced | WideResNet-50 at 224 | 92.23 | 95.44 | 85.29 | 50.99 |
-| TailedCore with DINOv2-Reg | DINOv2-Reg at 392 | 92.93 | 95.61 | 89.15 | - |
-| **TailGuard** | **DINOv2-Reg at 392** | **93.23** | **96.55** | **90.11** | **52.17** |
+| Method | Backbone | I-AUROC | P-AUROC | P-AUPRO |
+|---|---|---:|---:|---:|
+| Dinomaly | DINOv2-Reg at 392 | 89.63 | 96.46 | 88.83 |
+| TailedCore reproduced | WideResNet-50 at 224 | 92.23 | 95.44 | 85.29 |
+| TailedCore with DINOv2-Reg | DINOv2-Reg at 392 | 92.93 | 95.61 | 89.15 |
+| **TailGuard** | **DINOv2-Reg at 392** | **93.23** | **96.55** | **90.11** |
 
-Complete benchmark tables, head and tail component ablations, sensitivity studies, and mechanism analyses are provided in the [online supplementary material](docs/supplementary/README.md).
+Across the complete test sets of Table 1 baselines, TailGuard also achieves 52.17% pixel AP compared with 50.99% for reproduced TailedCore and 49.78% for Dinomaly. Complete benchmark tables, head and tail component ablations, sensitivity studies, and mechanism analyses are provided in the [online supplementary material](docs/supplementary/README.md).
 
 ## Repository structure
 
